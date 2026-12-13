@@ -35,7 +35,6 @@ function readStdin() {
 }
 
 function offendingMatch(value) {
-  if (typeof value !== 'string') return null;
   for (const re of FORBIDDEN_PATTERNS) {
     if (re.test(value)) return value;
   }

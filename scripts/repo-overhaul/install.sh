@@ -7,7 +7,7 @@
 # Usage:
 #   bash scripts/repo-overhaul/install.sh
 #
-# Run from the *target* repo's root, OR pass --target /path/to/repo.
+# Run from the *target* repo's root, or pass [--defaults] /path/to/repo.
 
 set -euo pipefail
 
@@ -15,6 +15,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOLKIT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 TEMPLATES_DIR="$TOOLKIT_ROOT/templates/repo-overhaul"
+defaults=false
+if [[ ${1:-} == --defaults ]]; then
+  defaults=true
+  shift
+fi
 TARGET_DIR="${1:-$(pwd)}"
 
 if [[ ! -d "$TEMPLATES_DIR" ]]; then
@@ -45,14 +50,17 @@ STACK=$(detect_stack)
 echo "📦 Detected stack: $STACK"
 
 # Gather metadata
-read -r -p "Project name [$(basename "$TARGET_DIR")]: " PROJECT_NAME
-PROJECT_NAME=${PROJECT_NAME:-$(basename "$TARGET_DIR")}
-
-read -r -p "Author / org name [$(git config user.name 2>/dev/null || echo 'unknown')]: " AUTHOR
-AUTHOR=${AUTHOR:-$(git config user.name 2>/dev/null || echo 'unknown')}
-
-read -r -p "License [MIT]: " LICENSE
-LICENSE=${LICENSE:-MIT}
+PROJECT_NAME=$(basename "$(pwd)")
+AUTHOR=$(git config user.name 2>/dev/null || echo unknown)
+LICENSE=MIT
+if ! "$defaults"; then
+  read -r -p "Project name [$PROJECT_NAME]: " value
+  PROJECT_NAME=${value:-$PROJECT_NAME}
+  read -r -p "Author / org name [$AUTHOR]: " value
+  AUTHOR=${value:-$AUTHOR}
+  read -r -p "License [$LICENSE]: " value
+  LICENSE=${value:-$LICENSE}
+fi
 
 YEAR=$(date -u +%Y)
 DATE=$(date -u +%Y-%m-%d)
@@ -70,7 +78,7 @@ substitute() {
   local src="$1"
   local dst="$2"
   mkdir -p "$(dirname "$dst")"
-  if [[ -e "$dst" ]]; then
+  if [[ -e "$dst" || -L "$dst" ]]; then
     echo "  ⚠ skip (exists): $dst"
     return
   fi
@@ -111,17 +119,29 @@ substitute "$TEMPLATES_DIR/.github/ISSUE_TEMPLATE/bug_report.yml"      .github/I
 substitute "$TEMPLATES_DIR/.github/ISSUE_TEMPLATE/feature_request.yml" .github/ISSUE_TEMPLATE/feature_request.yml
 substitute "$TEMPLATES_DIR/.github/ISSUE_TEMPLATE/config.yml"          .github/ISSUE_TEMPLATE/config.yml
 substitute "$TEMPLATES_DIR/.github/PULL_REQUEST_TEMPLATE.md"           .github/PULL_REQUEST_TEMPLATE.md
-substitute "$TEMPLATES_DIR/.github/dependabot.yml"                     .github/dependabot.yml
+
 substitute "$TEMPLATES_DIR/.github/FUNDING.yml"                        .github/FUNDING.yml
 substitute "$TEMPLATES_DIR/.github/CODEOWNERS"                         .github/CODEOWNERS
 
-# CI workflow by stack
+# Only install templates matching the project. For other stacks leave
+# stack-specific files untouched and report the missing setup.
 case "$STACK" in
-  node)   substitute "$TEMPLATES_DIR/.github/workflows/ci-node.yml"   .github/workflows/ci.yml ;;
-  python) substitute "$TEMPLATES_DIR/.github/workflows/ci-python.yml" .github/workflows/ci.yml ;;
-  *)      echo "  ⚠ no CI workflow template for stack: $STACK" ;;
+  node)
+    substitute "$TEMPLATES_DIR/.github/workflows/ci-node.yml" .github/workflows/ci.yml
+    substitute "$TEMPLATES_DIR/.github/dependabot.yml" .github/dependabot.yml
+    substitute "$TEMPLATES_DIR/.github/workflows/release-please.yml" .github/workflows/release-please.yml ;;
+  python)
+    if [[ -f requirements.txt && ! -f uv.lock ]]; then
+      substitute "$TEMPLATES_DIR/.github/workflows/ci-pip.yml" .github/workflows/ci.yml
+    elif [[ -f pyproject.toml ]]; then
+      substitute "$TEMPLATES_DIR/.github/workflows/ci-python.yml" .github/workflows/ci.yml
+    else
+      echo "  ⚠ No matching CI template for this Python project"
+    fi
+    substitute "$TEMPLATES_DIR/.github/dependabot-python.yml" .github/dependabot.yml
+    echo "  Configure a release workflow for your Python packaging tool." ;;
+  *) echo "  ⚠ No CI, Dependabot or release templates for stack: $STACK" ;;
 esac
-substitute "$TEMPLATES_DIR/.github/workflows/release-please.yml" .github/workflows/release-please.yml
 
 # README — only if missing
 if [[ ! -e README.md ]]; then

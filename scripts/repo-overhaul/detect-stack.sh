@@ -17,18 +17,17 @@ esac
 
 declare -a stacks=()
 [[ -f package.json     ]] && stacks+=("node")
-[[ -f pyproject.toml   ]] && stacks+=("python")
-[[ -f requirements.txt ]] && stacks+=("python")
-[[ -f setup.py         ]] && stacks+=("python")
+if [[ -f pyproject.toml || -f requirements.txt || -f setup.py ]]; then
+  stacks+=("python")
+fi
 [[ -f Cargo.toml       ]] && stacks+=("rust")
 [[ -f go.mod           ]] && stacks+=("go")
 [[ -f Gemfile          ]] && stacks+=("ruby")
 
-# Deduplicate
-mapfile -t uniq < <(printf '%s\n' "${stacks[@]+"${stacks[@]}"}" | awk '!seen[$0]++')
-
-case "${#uniq[@]}" in
-  0) echo "unknown" ;;
-  1) echo "${uniq[0]}" ;;
-  *) echo "mixed:${uniq[*]}" ;;
-esac
+if [[ -z "${stacks[*]:-}" ]]; then
+  echo unknown
+elif [[ ${#stacks[@]} -eq 1 ]]; then
+  echo "${stacks[0]}"
+else
+  echo "mixed:${stacks[*]}"
+fi

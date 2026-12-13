@@ -12,7 +12,8 @@
 #>
 
 param(
-  [string]$Target = (Get-Location).Path
+  [string]$Target = (Get-Location).Path,
+  [switch]$Defaults
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,6 +41,7 @@ function Get-Stack {
   if (Test-Path 'package.json')     { return 'node' }
   if (Test-Path 'pyproject.toml')   { return 'python' }
   if (Test-Path 'requirements.txt') { return 'python' }
+  if (Test-Path 'setup.py')         { return 'python' }
   if (Test-Path 'Cargo.toml')       { return 'rust' }
   if (Test-Path 'go.mod')           { return 'go' }
   return 'unknown'
@@ -48,20 +50,20 @@ function Get-Stack {
 $Stack = Get-Stack
 Write-Host "Detected stack: $Stack" -ForegroundColor Cyan
 
-$DefaultName = Split-Path -Leaf $Target
-$ProjectName = Read-Host "Project name [$DefaultName]"
-if (-not $ProjectName) { $ProjectName = $DefaultName }
-
-$DefaultAuthor = (git config user.name 2>$null)
-if (-not $DefaultAuthor) { $DefaultAuthor = 'unknown' }
-$Author = Read-Host "Author / org name [$DefaultAuthor]"
-if (-not $Author) { $Author = $DefaultAuthor }
-
-$License = Read-Host 'License [MIT]'
-if (-not $License) { $License = 'MIT' }
-
-$Year = (Get-Date -AsUTC).Year
-$Date = (Get-Date -AsUTC).ToString('yyyy-MM-dd')
+$ProjectName = Split-Path -Leaf $Resolved
+$Author = git config user.name 2>$null
+if (-not $Author) { $Author = 'unknown' }
+$License = 'MIT'
+if (-not $Defaults) {
+  $value = Read-Host "Project name [$ProjectName]"
+  if ($value) { $ProjectName = $value }
+  $value = Read-Host "Author / org name [$Author]"
+  if ($value) { $Author = $value }
+  $value = Read-Host 'License [MIT]'
+  if ($value) { $License = $value }
+}
+$Year = [DateTime]::UtcNow.ToString('yyyy')
+$Date = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
 
 function Copy-Template {
   param([string]$Src, [string]$Dst)
@@ -75,12 +77,8 @@ function Copy-Template {
     New-Item -ItemType Directory -Path $parent -Force | Out-Null
   }
   $content = Get-Content -Raw -Path $Src
-  $content = $content `
-    -replace '\{\{PROJECT_NAME\}\}', [regex]::Escape($ProjectName).Replace('\','') `
-    -replace '\{\{AUTHOR\}\}',       [regex]::Escape($Author).Replace('\','') `
-    -replace '\{\{LICENSE\}\}',      $License `
-    -replace '\{\{YEAR\}\}',         $Year `
-    -replace '\{\{DATE\}\}',         $Date
+  $content = $content.Replace('{{PROJECT_NAME}}', $ProjectName).Replace('{{AUTHOR}}', $Author)
+  $content = $content.Replace('{{LICENSE}}', $License).Replace('{{YEAR}}', $Year).Replace('{{DATE}}', $Date)
   Set-Content -Path $Dst -Value $content -Encoding utf8 -NoNewline
   Write-Host "  created: $Dst" -ForegroundColor Green
 }
@@ -111,16 +109,28 @@ Copy-Template "$TemplatesDir\.github\ISSUE_TEMPLATE\bug_report.yml"      '.githu
 Copy-Template "$TemplatesDir\.github\ISSUE_TEMPLATE\feature_request.yml" '.github\ISSUE_TEMPLATE\feature_request.yml'
 Copy-Template "$TemplatesDir\.github\ISSUE_TEMPLATE\config.yml"          '.github\ISSUE_TEMPLATE\config.yml'
 Copy-Template "$TemplatesDir\.github\PULL_REQUEST_TEMPLATE.md"           '.github\PULL_REQUEST_TEMPLATE.md'
-Copy-Template "$TemplatesDir\.github\dependabot.yml"                     '.github\dependabot.yml'
 Copy-Template "$TemplatesDir\.github\FUNDING.yml"                        '.github\FUNDING.yml'
 Copy-Template "$TemplatesDir\.github\CODEOWNERS"                         '.github\CODEOWNERS'
 
 switch ($Stack) {
-  'node'   { Copy-Template "$TemplatesDir\.github\workflows\ci-node.yml"   '.github\workflows\ci.yml' }
-  'python' { Copy-Template "$TemplatesDir\.github\workflows\ci-python.yml" '.github\workflows\ci.yml' }
-  default  { Write-Host "  no CI template for stack: $Stack" -ForegroundColor Yellow }
+  'node' {
+    Copy-Template "$TemplatesDir/.github/workflows/ci-node.yml" '.github/workflows/ci.yml'
+    Copy-Template "$TemplatesDir/.github/dependabot.yml" '.github/dependabot.yml'
+    Copy-Template "$TemplatesDir/.github/workflows/release-please.yml" '.github/workflows/release-please.yml'
+  }
+  'python' {
+    if ((Test-Path 'requirements.txt') -and -not (Test-Path 'uv.lock')) {
+      Copy-Template "$TemplatesDir/.github/workflows/ci-pip.yml" '.github/workflows/ci.yml'
+    } elseif (Test-Path 'pyproject.toml') {
+      Copy-Template "$TemplatesDir/.github/workflows/ci-python.yml" '.github/workflows/ci.yml'
+    } else {
+      Write-Host 'No matching CI template for this Python project'
+    }
+    Copy-Template "$TemplatesDir/.github/dependabot-python.yml" '.github/dependabot.yml'
+    Write-Host 'Configure a release workflow for your Python packaging tool.'
+  }
+  default { Write-Host "No CI, Dependabot or release templates for stack: $Stack" }
 }
-Copy-Template "$TemplatesDir\.github\workflows\release-please.yml" '.github\workflows\release-please.yml'
 
 if (-not (Test-Path 'README.md')) {
   Copy-Template "$TemplatesDir\README.template.md" 'README.md'

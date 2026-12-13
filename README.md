@@ -32,31 +32,17 @@ evidence base (a 23-repo survey of top GitHub projects) is in
 # 1. Clone the toolkit
 git clone https://github.com/5theobytes/repo-overhaul.git ~/repo-overhaul
 
-# 2. Copy the four toolkit directories into your target repo
+# 2. Preview collisions and install missing files only (Node.js 18+)
 cd /path/to/your/target-repo
-cp -r ~/repo-overhaul/.claude .
-cp -r ~/repo-overhaul/templates .
-cp -r ~/repo-overhaul/scripts .
-cp -r ~/repo-overhaul/docs/research docs/  # optional, for evidence trail
+node ~/repo-overhaul/scripts/repo-overhaul/copy-toolkit.cjs .
 
 # 3. Open the target repo in Claude Code and run
 /overhaul-repo
 ```
 
-Alternative: symlink instead of copy so updates to the toolkit propagate
-automatically.
-
-```bash
-# Windows (run as admin for junctions)
-cmd /c mklink /J .claude\agents\repo-overhaul ~\repo-overhaul\.claude\agents\repo-overhaul
-cmd /c mklink /J templates\repo-overhaul     ~\repo-overhaul\templates\repo-overhaul
-cmd /c mklink /J scripts\repo-overhaul       ~\repo-overhaul\scripts\repo-overhaul
-
-# macOS / Linux
-ln -s ~/repo-overhaul/.claude/agents/repo-overhaul .claude/agents/repo-overhaul
-ln -s ~/repo-overhaul/templates/repo-overhaul      templates/repo-overhaul
-ln -s ~/repo-overhaul/scripts/repo-overhaul        scripts/repo-overhaul
-```
+Existing files are preserved. For each conflict, compare your file with
+the source printed by the installer. Review any hook or permission changes
+before manually merging them into your Claude settings.
 
 ### Option B — Shell installer (no AI)
 
@@ -66,14 +52,21 @@ available. Mechanical template copying with placeholder substitution
 
 ```bash
 # macOS / Linux / WSL
-bash scripts/repo-overhaul/install.sh /path/to/target-repo
+bash scripts/repo-overhaul/install.sh --defaults /path/to/target-repo
 
 # Windows
-pwsh scripts/repo-overhaul/install.ps1 -TargetRepo C:\path\to\target-repo
+pwsh scripts/repo-overhaul/install.ps1 -Defaults -Target C:\path\to\target-repo
 ```
 
 The shell installer doesn't read your code, doesn't pick the right linter,
 and doesn't write a stack-aware README. For that, use Option A.
+
+For CI use `--defaults` (Bash) or `-Defaults` (PowerShell). This selects
+the directory name, Git author (fallback: unknown) and MIT without reading
+stdin. Omit the flag for interactive use. Python projects with requirements.txt
+use pip unless uv.lock exists. The uv template expects a pyproject.toml with
+the project's test and lint dependencies. Configure Python releases manually.
+Unsupported stacks skip stack-specific templates.
 
 ## Usage
 
