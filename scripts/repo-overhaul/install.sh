@@ -57,6 +57,14 @@ LICENSE=${LICENSE:-MIT}
 YEAR=$(date -u +%Y)
 DATE=$(date -u +%Y-%m-%d)
 
+# In a sed replacement, & repeats the match, \ escapes, and | ends the field.
+escape_replacement() {
+  printf '%s\n' "$1" | sed 's/[\\&|]/\\&/g'
+}
+project_replacement=$(escape_replacement "$PROJECT_NAME")
+author_replacement=$(escape_replacement "$AUTHOR")
+license_replacement=$(escape_replacement "$LICENSE")
+
 # Helper: copy template with placeholder substitution
 substitute() {
   local src="$1"
@@ -67,9 +75,9 @@ substitute() {
     return
   fi
   sed \
-    -e "s|{{PROJECT_NAME}}|$PROJECT_NAME|g" \
-    -e "s|{{AUTHOR}}|$AUTHOR|g" \
-    -e "s|{{LICENSE}}|$LICENSE|g" \
+    -e "s|{{PROJECT_NAME}}|$project_replacement|g" \
+    -e "s|{{AUTHOR}}|$author_replacement|g" \
+    -e "s|{{LICENSE}}|$license_replacement|g" \
     -e "s|{{YEAR}}|$YEAR|g" \
     -e "s|{{DATE}}|$DATE|g" \
     "$src" > "$dst"
